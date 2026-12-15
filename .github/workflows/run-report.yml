@@ -1,0 +1,46 @@
+name: Run report evidence (temporary, fork only)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run-report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Environment
+        run: |
+          echo "=== OS ==="
+          lsb_release -a || cat /etc/os-release
+          uname -a
+          echo "=== DOTNET ==="
+          dotnet --version
+          dotnet --list-sdks
+
+      - name: Quick start build
+        run: dotnet build 2>&1 | tee build.log; echo "BUILD_EXIT=${PIPESTATUS[0]}"
+
+      - name: EMA backtest
+        run: dotnet run --project examples/Bytex.Examples -- backtest-ema-cross 2>&1 | tee ema-backtest.log; echo "BACKTEST_EXIT=${PIPESTATUS[0]}"
+
+      - name: Live venue check
+        env:
+          BYTEX_LIVE_VENUE_TESTS: '1'
+        run: |
+          set +e
+          dotnet test tests/Bytex.Adapters.Tests --filter "FullyQualifiedName~Live" 2>&1 | tee live-venues.log
+          echo "LIVE_EXIT=${PIPESTATUS[0]}"
+          echo "=== LIVE SUMMARY LINES ==="
+          grep -E "Passed!|Failed!|Passed:|Failed:|Skipped:|Total:" live-venues.log | tail -20
+          echo "=== FAILED TESTS ==="
+          grep -E "^\s*Failed [A-Za-z]" live-venues.log | head -40 || true
